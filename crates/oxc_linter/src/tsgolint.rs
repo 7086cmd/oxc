@@ -594,6 +594,15 @@ impl<'de> Deserialize<'de> for DiagnosticKind {
     }
 }
 
+fn null_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    let opt = Option::<T>::deserialize(deserializer)?;
+    Ok(opt.unwrap_or_default())
+}
+
 /// Represents the raw output binary data from `tsgolint`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TsGoLintDiagnosticPayload {
@@ -604,9 +613,9 @@ struct TsGoLintDiagnosticPayload {
     // Only for kind="rule"
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "null_or_default")]
     pub fixes: Vec<Fix>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "null_or_default")]
     pub suggestions: Vec<Suggestion>,
 }
 
@@ -1236,5 +1245,23 @@ mod test {
         let payload: TsGoLintDiagnosticPayload = serde_json::from_str(json_with_fixes).unwrap();
         assert_eq!(payload.fixes.len(), 1);
         assert_eq!(payload.suggestions.len(), 0);
+
+        // Test payload with null value in fixes
+        let json_with_null_fixes = r#"{
+            "kind": 0,
+            "range": {"pos": 0, "end": 10},
+            "rule": "no-unused-vars",
+            "message": {
+                "id": "msg_id",
+                "description": "Variable is unused",
+                "help": null
+            },
+            "fixes": null,
+            "file_path": "test.ts"
+        }"#;
+
+        let payload: TsGoLintDiagnosticPayload =
+            serde_json::from_str(json_with_null_fixes).unwrap();
+        assert_eq!(payload.fixes.len(), 0);
     }
 }
